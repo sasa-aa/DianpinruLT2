@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sertifikat Daring Kwarran Argomulyo</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f7f5fa;color:#2b2233}
+header{background:#5f259f;color:#fff;padding:28px 16px;border-bottom:8px solid #ffde59}
+.w{max-width:860px;margin:auto}
+h1{margin:0 0 6px;font-size:1.6rem}
+header p{margin:0}
+main{padding:20px 16px}
+.cari{display:flex;gap:8px;flex-wrap:wrap}
+input{flex:1;min-width:200px;padding:12px;font-size:1rem;border:2px solid #5f259f;border-radius:8px}
+button{padding:12px 16px;font-size:1rem;border:0;border-radius:8px;background:#00964e;color:#fff;cursor:pointer}
+button:disabled{opacity:.5}
+#hasil button{display:block;width:100%;text-align:left;margin-top:8px;background:#fff;color:#2b2233;border:1px solid #cfc3dd}
+canvas{width:100%;height:auto;margin:16px 0 10px;box-shadow:0 2px 12px #0003}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="w">
+<h1>Sertifikat Daring</h1>
+<p>Gerakan Pramuka Kwartir Ranting Argomulyo, Tahun 2026</p>
+</div></header>
+<main class="w">
+<form class="cari" id="form">
+<input id="kata" placeholder="Ketik satu atau dua kata dari nama Anda" aria-label="Nama" autocomplete="off">
+<button id="tombol" disabled>Cari sertifikat</button>
+</form>
+<p id="status" aria-live="polite">Memuat data…</p>
+<div id="hasil"></div>
+<section id="tampil" hidden>
+<canvas id="kanvas" width="2480" height="1754"></canvas>
+<button id="png">Unduh PNG</button>
+<button id="pdf">Unduh PDF</button>
+</section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const rapikan = s => s.toLowerCase().replace(/['’`]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+let data = [], aktif, urutan = 0;
+
+fetch('Data_Sertifikat.csv', {cache:'no-cache'})
+  .then(r => { if (!r.ok) throw 0; return r.text(); })
+  .then(t => {
+    data = t.replace(/^\uFEFF/,'').trim().split(/\r?\n/).slice(1)
+      .map(b => b.split(';').map(x => x.trim()))
+      .filter(k => k.length >= 3 && k[1])
+      .map(([nomor,nama,peran]) => ({nomor,nama,peran}));
+    $('tombol').disabled = false;
+    $('status').textContent = '';
+  })
+  .catch(() => $('status').textContent = 'Data gagal dimuat. Muat ulang halaman ini.');
+
+$('form').onsubmit = e => {
+  e.preventDefault();
+  if ($('tombol').disabled) return;
+  const q = rapikan($('kata').value);
+  $('hasil').innerHTML = '';
+  $('tampil').hidden = true;
+  urutan++;
+  if (q.length < 3) return $('status').textContent = 'Ketik minimal 3 huruf.';
+  const cocok = data.filter(d => {
+    const kataNama = rapikan(d.nama).split(' ');
+    return q.split(' ').every(k => kataNama.some(n => n.startsWith(k)));
+  });
+  $('status').textContent = cocok.length
+    ? `Ditemukan ${cocok.length} sertifikat. Pilih milik Anda.`
+    : 'Nama tidak ditemukan. Periksa ejaan atau coba kata lain.';
+  cocok.forEach(d => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = `${d.nama} (${d.peran})`;
+    b.onclick = () => tampilkan(d);
+    $('hasil').appendChild(b);
+  });
+  if (cocok.length === 1) tampilkan(cocok[0]);
+};
+
+function tampilkan(d) {
+  const ini = ++urutan;
+  $('tampil').hidden = true;
+  const img = new Image();
+  img.onload = () => {
+    if (ini !== urutan) return;
+    const c = $('kanvas'), x = c.getContext('2d'), s = c.width / 2296;
+    x.setTransform(1,0,0,1,0,0);
+    x.drawImage(img, 0, 0, c.width, c.height);
+    x.scale(s, s);   // koordinat mengikuti bidang 2296 x 1623
+    x.textAlign = 'center';
+    x.fillStyle = '#3d3d3f';
+    x.font = '46px system-ui, sans-serif';
+    x.fillText(d.nomor, 424, 589);          // posisi nomor
+    let ukuran = 82;
+    do { x.font = `bold ${ukuran--}px Georgia, serif`; }
+    while (x.measureText(d.nama).width > 1040);
+    x.fillStyle = '#1d1d1f';
+    x.fillText(d.nama, 727, 782);           // posisi nama
+    aktif = d;
+    $('tampil').hidden = false;
+    $('tampil').scrollIntoView({behavior:'smooth'});
+  };
+  img.onerror = () => $('status').textContent = 'Templat sertifikat gagal dimuat.';
+  img.src = d.peran.replace(/ /g,'_') + '.jpg';
+}
+
+const namaBerkas = ext => `Sertifikat_${aktif.nama}_${aktif.peran}`.replace(/[^\w]+/g,'_') + ext;
+
+$('png').onclick = () => $('kanvas').toBlob(b => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(b);
+  a.download = namaBerkas('.png');
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+$('pdf').onclick = () => {
+  if (!window.jspdf) return $('status').textContent = 'Modul PDF gagal dimuat. Gunakan Unduh PNG.';
+  const p = new jspdf.jsPDF({orientation:'landscape', unit:'mm', format:'a4'});
+  p.addImage($('kanvas').toDataURL('image/jpeg', .92), 'JPEG', 0, 0, 297, 210);
+  p.save(namaBerkas('.pdf'));
+};
+</script>
+</body>
+</html>
